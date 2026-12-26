@@ -1,0 +1,21 @@
+[Unit]
+Description=MyuBot Discord voice bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=myubot
+WorkingDirectory=/opt/myubot
+ExecStart=/usr/bin/node /opt/myubot/src/index.js
+Restart=always
+RestartSec=10
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/myubot/data
+
+[Install]
+WantedBy=multi-user.target
