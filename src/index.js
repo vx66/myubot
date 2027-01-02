@@ -5,7 +5,7 @@ const { Client, Events, GatewayIntentBits, ChannelType, PermissionFlagsBits } = 
 const { joinVoiceChannel, VoiceConnectionStatus, entersState, createAudioPlayer, createAudioResource, StreamType, NoSubscriberBehavior, AudioPlayerStatus } = require('@discordjs/voice');
 const { formatDuration } = require('./time');
 const { nextOccurrence, alarmStream } = require('./alarms');
-const { parseAlarmText, resolveGeneralChannel } = require('./alarm-text');
+const { parseAlarmText } = require('./alarm-text');
 const timeZone = process.env.TIME_ZONE || 'America/Santiago';
 nextOccurrence('00:00', timeZone); // Validar la zona al arrancar.
 
@@ -144,7 +144,7 @@ client.on(Events.MessageCreate, async message => {
       '',
       '**!alarma HH:mm mensaje** — Programa una alarma diaria con hora de 24 horas y texto opcional (hasta 1000 caracteres). Hay una alarma por servidor: una nueva reemplaza la anterior.',
       'Ejemplo: `!alarma 07:30 Hora de levantarse ♡`',
-      `Zona horaria: **${timeZone}**. Suena durante 10 segundos en el voice de MyuBot y publica el mensaje en el chat general configurado. Si no está en voz, solo envía el aviso por texto.`,
+      `Zona horaria: **${timeZone}**. Suena durante 10 segundos en el voice de MyuBot y publica el mensaje en el canal donde programaste la alarma. Si no está en voz, solo envía el aviso por texto.`,
       '',
       '**!alarma** — Muestra la alarma actual, su mensaje, el canal de aviso y la próxima ejecución.',
       '',
@@ -243,10 +243,9 @@ async function handleAlarm(message) {
   }
   const { time, text } = parseAlarmText(message.content);
   const nextAt = nextOccurrence(time, timeZone);
-  const general = await resolveGeneralChannel(message.guild, process.env.GENERAL_CHANNEL_ID);
-  alarms[guildId] = { time, text, zone: timeZone, nextAt, textChannelId: general.id };
+  alarms[guildId] = { time, text, zone: timeZone, nextAt, textChannelId: message.channel.id };
   saveAlarms();
-  await message.reply(`¡Alarma diaria programada a las **${time}** (${timeZone})! ⏰ (｡･ω･｡)ﾉ♡\nPróxima: <t:${Math.floor(nextAt / 1000)}:F>. Publicaré el aviso en <#${general.id}>:\n${text || '¡Es la hora de la alarma! ♡'}\nSonaré durante 10 segundos si estoy conectada a voz. Reemplaza cualquier alarma anterior de este servidor.`);
+  await message.reply(`¡Alarma diaria programada a las **${time}** (${timeZone})! ⏰ (｡･ω･｡)ﾉ♡\nPróxima: <t:${Math.floor(nextAt / 1000)}:F>. Publicaré el aviso en <#${message.channel.id}>:\n${text || '¡Es la hora de la alarma! ♡'}\nSonaré durante 10 segundos si estoy conectada a voz. Reemplaza cualquier alarma anterior de este servidor.`);
 }
 
 async function notifyAlarm(channelId, content) {
