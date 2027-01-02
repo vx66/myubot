@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { nextOccurrence, alarmStream, ALARM_SOUNDS, consumeAlarm } = require('../src/alarms');
+const { nextOccurrence, consumeAlarm } = require('../src/alarms');
+const { alarmStream, loadAlarmPcm } = require('../src/alarm-audio');
 const { createAudioResource, StreamType } = require('@discordjs/voice');
 
 test('usa la próxima hora de Santiago y pasa al día siguiente si ya pasó', () => {
@@ -43,38 +44,29 @@ test('diarias y antiguas se conservan; las únicas vencidas se eliminan', () => 
   assert.deepEqual(missed, {});
 });
 
-test('el sonido PCM se puede codificar a Opus sin FFmpeg', async () => {
-  const resource = createAudioResource(alarmStream(), { inputType: StreamType.Raw });
+test('el audio adjunto se decodifica y se codifica a Opus sin FFmpeg', async () => {
+  const pcm = await loadAlarmPcm();
+  assert.ok(pcm.length > 0);
+  assert.equal(pcm.length % 4, 0);
+  assert.ok(pcm.some(byte => byte !== 0));
+  const resource = createAudioResource(await alarmStream(3), { inputType: StreamType.Raw });
   let packets = 0;
-  for await (const packet of resource.playStream) {
-    assert.ok(packet.length > 0);
-    packets++;
-  }
-  assert.equal(packets, 500);
+  for await (const packet of resource.playStream) { assert.ok(packet.length > 0); packets++; }
+  assert.equal(packets, 150);
 });
 
-test('cada efecto tiene audio distinto y dura exactamente lo seleccionado', async () => {
-  const fingerprints = new Set();
-  const { createHash } = require('node:crypto');
-  for (const sound of Object.keys(ALARM_SOUNDS)) {
+test('repite exclusivamente el adjunto y corta exactamente a la duración elegida', async () => {
+  const original = await loadAlarmPcm();
+  for (const seconds of [1, 3]) {
     const chunks = [];
-    for await (const chunk of alarmStream(sound, 2)) chunks.push(chunk);
-    const pcm = Buffer.concat(chunks);
-    assert.equal(pcm.length, 48000 * 4 * 2);
-    let peak = 0;
-    for (let i = 0; i < pcm.length; i += 4) {
-      const left = pcm.readInt16LE(i);
-      assert.equal(left, pcm.readInt16LE(i + 2));
-      peak = Math.max(peak, Math.abs(left));
+    for await (const chunk of await alarmStream(seconds)) chunks.push(chunk);
+    const audio = Buffer.concat(chunks);
+    assert.equal(audio.length, 48000 * 4 * seconds);
+    for (let offset = 0; offset < audio.length; offset += original.length) {
+      const length = Math.min(original.length, audio.length - offset);
+      assert.deepEqual(audio.subarray(offset, offset + length), original.subarray(0, length));
     }
-    assert.ok(peak > 1000 && peak < 10000, `${sound}: volumen sin saturación`);
-    fingerprints.add(createHash('sha256').update(pcm).digest('hex'));
-    const resource = createAudioResource(alarmStream(sound, 1), { inputType: StreamType.Raw });
-    let packets = 0;
-    for await (const packet of resource.playStream) { assert.ok(packet.length); packets++; }
-    assert.equal(packets, 50);
   }
-  assert.equal(fingerprints.size, Object.keys(ALARM_SOUNDS).length);
-  assert.throws(() => alarmStream('desconocido', 10));
-  assert.throws(() => alarmStream('nya', 301));
+  await assert.rejects(alarmStream(0));
+  await assert.rejects(alarmStream(301));
 });

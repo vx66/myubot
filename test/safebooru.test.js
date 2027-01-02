@@ -24,6 +24,26 @@ test('consulta Safebooru con filtros fijos, identificación y tiempo límite', a
   assert.equal((await randomImage()).id, 123);
 });
 
+test('Touhou exige tanto su etiqueta como clasificación General', async () => {
+  const randomImage = createSafebooru({ fetchImpl: async url => {
+    assert.equal(url.searchParams.get('tags'), 'rating:g touhou random:20');
+    assert.ok(url.searchParams.get('only').includes('tag_string_copyright'));
+    return response([
+      { ...post, id: 1, tag_string_copyright: 'other_series' },
+      { ...post, id: 2, tag_string_copyright: 'touhou', rating: 'e' },
+      { ...post, id: 3, tag_string_copyright: 'touhou other_series' },
+    ]);
+  } });
+  assert.equal((await randomImage('touhou')).id, 3);
+  await assert.rejects(createSafebooru({ fetchImpl: async () => response([post]) })('touhou'), /No encontré/);
+});
+
+test('Touhou y las imágenes generales comparten límite de peticiones', async () => {
+  const randomImage = createSafebooru({ fetchImpl: async () => response([{ ...post, tag_string_copyright: 'touhou' }]) });
+  await randomImage('touhou');
+  await assert.rejects(randomImage(), /Espera/);
+});
+
 test('limita peticiones simultáneas y espera cinco segundos antes de volver a consultar', async () => {
   let currentTime = 100;
   let complete;

@@ -3,16 +3,16 @@ const assert = require('node:assert/strict');
 const { parseAlarmText, parseDuration } = require('../src/alarm-text');
 
 test('conserva mayúsculas, emojis y saltos del mensaje; el texto es opcional', () => {
-  assert.deepEqual(parseAlarmText('!alarma 07:30 Hora de levantarse ♡\n¡Vamos!'), { time: '07:30', text: 'Hora de levantarse ♡\n¡Vamos!', sound: 'nya', duration: 10, repeat: 'diaria' });
-  assert.deepEqual(parseAlarmText('!alarma 07:30'), { time: '07:30', text: '', sound: 'nya', duration: 10, repeat: 'diaria' });
+  assert.deepEqual(parseAlarmText('!alarma 07:30 Hora de levantarse ♡\n¡Vamos!'), { time: '07:30', text: 'Hora de levantarse ♡\n¡Vamos!', duration: 10, repeat: 'diaria' });
+  assert.deepEqual(parseAlarmText('!alarma 07:30'), { time: '07:30', text: '', duration: 10, repeat: 'diaria' });
   assert.throws(() => parseAlarmText(`!alarma 07:30 ${'x'.repeat(1001)}`));
 });
 
-test('lee sonido y duración en cualquier orden y conserva opciones dentro del mensaje', () => {
-  assert.deepEqual(parseAlarmText('!alarma 07:30 --sonido MAGIA --duracion 2m ¡Vamos! --sonido nya'),
-    { time: '07:30', sound: 'magia', duration: 120, text: '¡Vamos! --sonido nya', repeat: 'diaria' });
-  assert.deepEqual(parseAlarmText('!alarma 07:30 --duracion 30s --sonido laser'),
-    { time: '07:30', sound: 'laser', duration: 30, text: '', repeat: 'diaria' });
+test('lee repetición y duración en cualquier orden y conserva el mensaje', () => {
+  assert.deepEqual(parseAlarmText('!alarma 07:30 --repetir UNA --duracion 2m ¡Vamos! --sonido nya'),
+    { time: '07:30', duration: 120, text: '¡Vamos! --sonido nya', repeat: 'una' });
+  assert.deepEqual(parseAlarmText('!alarma 07:30 --duracion 30s --repetir diaria'),
+    { time: '07:30', duration: 30, text: '', repeat: 'diaria' });
 });
 
 test('rechaza sonidos, duraciones y opciones inválidos sin crear una alarma', () => {

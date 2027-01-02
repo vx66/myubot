@@ -4,7 +4,8 @@ const path = require('node:path');
 const { Client, Events, GatewayIntentBits, ChannelType, PermissionFlagsBits } = require('discord.js');
 const { joinVoiceChannel, VoiceConnectionStatus, entersState, createAudioPlayer, createAudioResource, StreamType, NoSubscriberBehavior, AudioPlayerStatus } = require('@discordjs/voice');
 const { formatDuration } = require('./time');
-const { nextOccurrence, alarmStream, ALARM_SOUNDS, validateSound, consumeAlarm } = require('./alarms');
+const { nextOccurrence, validateDuration, consumeAlarm } = require('./alarms');
+const { alarmStream } = require('./alarm-audio');
 const { parseAlarmText, parseDuration } = require('./alarm-text');
 const { createSafebooru } = require('./safebooru');
 const randomSafebooruImage = createSafebooru();
@@ -33,12 +34,12 @@ const alarms = fs.existsSync(alarmsFile) ? JSON.parse(fs.readFileSync(alarmsFile
 for (const alarm of Object.values(alarms)) {
   if (!alarm || !Number.isFinite(alarm.nextAt) || typeof alarm.textChannelId !== 'string') throw new Error('Alarma inválida en data/alarms.json');
   nextOccurrence(alarm.time, alarm.zone);
-  // Las alarmas antiguas reciben el nuevo efecto kawaii sin perder su horario.
-  alarm.sound ??= 'nya';
+  // Todas las alarmas usan ahora el archivo adjunto, sin perder su horario.
+  delete alarm.sound;
   alarm.duration ??= 10;
   alarm.repeat ??= 'diaria';
   if (!['una', 'diaria'].includes(alarm.repeat)) throw new Error('Repetición inválida en data/alarms.json');
-  validateSound(alarm.sound, alarm.duration);
+  validateDuration(alarm.duration);
 }
 function saveAlarms() {
   fs.mkdirSync(path.dirname(alarmsFile), { recursive: true });
@@ -142,18 +143,19 @@ async function recover() {
 client.on(Events.MessageCreate, async message => {
   if (!message.guild || message.author.bot || stopping) return;
   const command = message.content.trim().toLowerCase();
-  if (command === '!danboru') {
+  if (command === '!danboru' || command === '!touhou') {
     try {
       const me = message.guild.members.me || await message.guild.members.fetchMe();
       if (!message.channel.permissionsFor(me)?.has(PermissionFlagsBits.EmbedLinks)) {
         await message.reply('Necesito el permiso **Insertar enlaces / Embed Links** en este canal para mostrar imágenes~ ♡');
         return;
       }
-      const image = await randomSafebooruImage();
+      const isTouhou = command === '!touhou';
+      const image = await randomSafebooruImage(isTouhou ? 'touhou' : '');
       await message.reply({
-        content: '¡Una imagen de Safebooru para ti! (｡･ω･｡)ﾉ♡',
+        content: isTouhou ? '¡Una imagen de Touhou para ti! (｡･ω･｡)ﾉ♡' : '¡Una imagen de Safebooru para ti! (｡･ω･｡)ﾉ♡',
         embeds: [{
-          title: `Safebooru · #${image.id}`,
+          title: `${isTouhou ? 'Touhou · Safebooru' : 'Safebooru'} · #${image.id}`,
           url: image.postUrl,
           image: { url: image.imageUrl },
           color: 0xf3a6cf,
@@ -175,15 +177,14 @@ client.on(Events.MessageCreate, async message => {
       '**!desconectar** — Sale de voz y muestra el tiempo conectado. Conserva la alarma pendiente.',
       '',
       '**!alarma HH:mm [opciones] mensaje** — Programa una alarma, hora de 24 horas, texto opcional (1000 caracteres). Una por servidor; una nueva reemplaza la anterior.',
-      'Ejemplo: `!alarma 07:30 --sonido magia --duracion 30s Hora de levantarse ♡`',
-      'Opciones antes del mensaje: **--sonido** nya/magia/laser/arcade/digital y **--duracion** 1s a 300s (o 1m a 5m). Por defecto: nya, 10s.',
+      'Ejemplo: `!alarma 07:30 --duracion 30s Hora de levantarse ♡`',
+      'Audio único de alarma. **--duracion** 1s a 300s (o 1m a 5m), por defecto 10s. El clip se repite o se corta para durar el tiempo elegido.',
       '**--repetir una**: solo la próxima vez que llegue esa hora (mañana si ya pasó). **--repetir diaria**: todos los días. Por defecto: diaria.',
       `Zona: **${timeZone}**. Suena en mi voice y avisa en el canal donde se programó. Sin voice, solo avisa por texto.`,
       '',
-      '**!alarma sonidos** — Lista los sonidos.',
-      '**!alarma probar magia 5s** — Prueba un sonido en mi voice sin cambiar la alarma. Duración opcional, por defecto 5s.',
+      '**!alarma probar 5s** — Prueba el audio en mi voice sin cambiar la alarma. Duración opcional, por defecto 5s.',
       '',
-      '**!alarma** — Consulta hora, mensaje, sonido, duración, canal y próxima ejecución.',
+      '**!alarma** — Consulta hora, mensaje, duración, canal y próxima ejecución.',
       '',
       '**!alarma parar** — Detiene el sonido actual sin cancelar futuras ejecuciones.',
       '',
@@ -191,6 +192,7 @@ client.on(Events.MessageCreate, async message => {
       '',
       '**!comandos** — Muestra esta guía.',
       '**!danboru** — Imagen aleatoria General de Safebooru en este canal, con enlace al original. Espera 5s entre peticiones. Requiere **Insertar enlaces**.',
+      '**!touhou** — Igual que !danboru, pero solo imágenes etiquetadas como Touhou.',
       '',
       '♡ Todos pueden usarlos. Necesito leer y responder en el canal; para sonar, **Hablar / Speak** y no estar silenciada.',
     ].join('\n') }).catch(error => console.error('Ayuda:', error.message));
@@ -264,18 +266,16 @@ async function handleAlarm(message) {
   const args = message.content.trim().split(/\s+/).slice(1);
   const guildId = message.guild.id;
   if (args.length === 1 && args[0].toLowerCase() === 'sonidos') {
-    return message.reply(`🔔 **Sonidos de MyuBot** ♡\n${Object.entries(ALARM_SOUNDS).map(([name, description]) => `**${name}** — ${description}`).join('\n')}\nPrueba: **!alarma probar nya 5s**. Necesito estar conectada a voz.`);
+    return message.reply('Ahora tengo un único audio de alarma~ ♡ Prueba **!alarma probar 5s**.');
   }
   if (args[0]?.toLowerCase() === 'probar') {
-    if (args.length < 2 || args.length > 3) throw new Error('Usa **!alarma probar nya 5s**.');
-    const sound = args[1].toLowerCase();
-    const duration = args[2] ? parseDuration(args[2]) : 5;
-    validateSound(sound, duration);
+    if (args.length > 2) throw new Error('Usa **!alarma probar 5s**. Ahora hay un único audio.');
+    const duration = args[1] ? parseDuration(args[1]) : 5;
     const live = playableVoice(guildId);
-    live.player.play(createAudioResource(alarmStream(sound, duration), { inputType: StreamType.Raw }));
+    live.player.play(createAudioResource(await alarmStream(duration), { inputType: StreamType.Raw }));
     try { await entersState(live.player, AudioPlayerStatus.Playing, 5000); }
     catch (error) { live.player.stop(true); throw error; }
-    return message.reply(`Probando **${sound}** durante **${duration}s**~ ♡ Usa **!alarma parar** para detenerlo. Tu alarma programada no cambia.`);
+    return message.reply(`Probando el audio de alarma durante **${duration}s**~ ♡ Usa **!alarma parar** para detenerlo. Tu alarma programada no cambia.`);
   }
   if (args.length === 1 && args[0].toLowerCase() === 'cancelar') {
     delete alarms[guildId];
@@ -290,14 +290,14 @@ async function handleAlarm(message) {
   if (!args.length) {
     const alarm = alarms[guildId];
     return message.reply(alarm
-      ? `⏰ Alarma **${alarm.repeat === 'una' ? 'una sola vez' : 'todos los días'}** a las **${alarm.time}** (${alarm.zone}). Próxima: <t:${Math.floor(alarm.nextAt / 1000)}:F>. Aviso en <#${alarm.textChannelId}>.\nSonido: **${alarm.sound}**, duración: **${alarm.duration}s**.\n${alarm.text || '¡Es la hora de la alarma! ♡'}\nUsa **!alarma cancelar** para eliminarla o **!alarma parar** para detener el sonido.`
-      : 'Usa **!alarma 07:30 --repetir una --sonido nya --duracion 30s Hora de levantarse ♡**. Repetición: **una** o **diaria** (predeterminada). Consulta **!comandos**.');
+      ? `⏰ Alarma **${alarm.repeat === 'una' ? 'una sola vez' : 'todos los días'}** a las **${alarm.time}** (${alarm.zone}). Próxima: <t:${Math.floor(alarm.nextAt / 1000)}:F>. Aviso en <#${alarm.textChannelId}>.\nDuración: **${alarm.duration}s**.\n${alarm.text || '¡Es la hora de la alarma! ♡'}\nUsa **!alarma cancelar** para eliminarla o **!alarma parar** para detener el sonido.`
+      : 'Usa **!alarma 07:30 --repetir una --duracion 30s Hora de levantarse ♡**. Repetición: **una** o **diaria** (predeterminada). Consulta **!comandos**.');
   }
-  const { time, text, sound, duration, repeat } = parseAlarmText(message.content);
+  const { time, text, duration, repeat } = parseAlarmText(message.content);
   const nextAt = nextOccurrence(time, timeZone);
-  alarms[guildId] = { time, text, sound, duration, repeat, zone: timeZone, nextAt, textChannelId: message.channel.id };
+  alarms[guildId] = { time, text, duration, repeat, zone: timeZone, nextAt, textChannelId: message.channel.id };
   saveAlarms();
-  await message.reply(`¡Alarma programada **${repeat === 'una' ? 'una sola vez' : 'todos los días'}** a las **${time}** (${timeZone})! ⏰ (｡･ω･｡)ﾉ♡\nPróxima: <t:${Math.floor(nextAt / 1000)}:F>. Publicaré el aviso en <#${message.channel.id}>:\n${text || '¡Es la hora de la alarma! ♡'}\nSonido: **${sound}**, durante **${duration}s** si estoy conectada a voz. Reemplaza cualquier alarma anterior de este servidor.`);
+  await message.reply(`¡Alarma programada **${repeat === 'una' ? 'una sola vez' : 'todos los días'}** a las **${time}** (${timeZone})! ⏰ (｡･ω･｡)ﾉ♡\nPróxima: <t:${Math.floor(nextAt / 1000)}:F>. Publicaré el aviso en <#${message.channel.id}>:\n${text || '¡Es la hora de la alarma! ♡'}\nEl audio sonará durante **${duration}s** si estoy conectada a voz. Reemplaza cualquier alarma anterior de este servidor.`);
 }
 
 function playableVoice(guildId) {
@@ -351,7 +351,7 @@ async function checkAlarms() {
         continue;
       }
       try {
-        live.player.play(createAudioResource(alarmStream(alarm.sound, alarm.duration), { inputType: StreamType.Raw }));
+        live.player.play(createAudioResource(await alarmStream(alarm.duration), { inputType: StreamType.Raw }));
         await entersState(live.player, AudioPlayerStatus.Playing, 5000);
         await notify(`⏰ ¡Es la hora! Alarma en <#${voice.channelId}>~ ヾ(≧▽≦*)o ♡`);
       } catch (error) {

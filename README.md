@@ -5,32 +5,34 @@ Bot de Discord en Node.js que permanece en un canal de voz hasta recibir `!desco
 ## Comandos
 
 - `!comandos`: muestra en Discord la guía completa de comandos, con su función, ejemplos y la zona horaria configurada.
+- `!touhou`: muestra una imagen aleatoria de Touhou desde Safebooru, con clasificación **General** y enlace al original. Comprueba la etiqueta `touhou` en la respuesta. Comparte los permisos y la espera global de 5 segundos con `!danboru`. No necesita configuración adicional en Dokploy.
 - `!danboru`: muestra una imagen aleatoria de [Safebooru](https://safebooru.donmai.us/) en el canal donde se escribe, con enlace a la publicación original. Necesita **Insertar enlaces / Embed Links**. Consulta exclusivamente publicaciones con clasificación **General (`rating:g`)**, comprueba esa clasificación en la respuesta y omite vídeos, archivos ausentes y publicaciones borradas o bloqueadas. La clasificación la mantiene el sitio. No requiere claves nuevas ni configuración en Dokploy. Hay una pausa global de 5 segundos entre consultas y se avisa si el sitio está caído o limita las peticiones. No admite filtros ni etiquetas adicionales.
 - `!conectar`: entra al canal de voz de quien lo escribe. Si esa persona no está en voz, elige el canal accesible con más usuarios humanos. Si todos están vacíos, entra al primero accesible según el orden del servidor. No entra a canales Stage.
 - `!desconectar`: cualquier persona del servidor puede detener la sesión desde un canal de texto que el bot pueda leer. Responde con el tiempo acumulado de conexión activa.
 - `!alarma 07:30 Hora de levantarse ♡`: programa una alarma con mensaje personalizado, en formato de 24 horas. Por defecto es diaria; usa `--repetir una` para una sola ejecución o `--repetir diaria` para todos los días. El texto es opcional (máximo 1000 caracteres). Hay una alarma por servidor; programar otra reemplaza la anterior.
 - `!alarma`: consulta la alarma y su próxima ejecución.
-- `!alarma sonidos`: lista los efectos disponibles: **nya** (maullidito electrónico), **magia** (destello de transformación), **laser** (disparo de ciencia ficción), **arcade** (energía retro) y **digital** (pitidos originales). Son efectos sintetizados originales, sin voces ni canciones de personajes.
-- `!alarma probar nya 5s`: reproduce una prueba en el voice de MyuBot sin modificar la alarma. El tiempo es opcional (5 segundos por defecto). Usa `!alarma parar` para detenerla.
+- `!alarma probar 5s`: reproduce el único audio de alarma en el voice de MyuBot sin modificar la programación. El tiempo es opcional (5 segundos por defecto). Usa `!alarma parar` para detenerlo.
 - `!alarma parar`: detiene el sonido actual sin cancelar futuras ejecuciones.
 - `!alarma cancelar`: elimina la alarma y detiene el sonido actual.
 
 Las alarmas usan **America/Santiago** de forma predeterminada, siguiendo los cambios de horario de Chile. Opcionalmente configura `TIME_ZONE=America/Santiago` en Dokploy. No uses un desplazamiento fijo GMT-3 si quieres seguir la hora local durante todo el año.
 
-Puedes elegir sonido y duración con opciones **antes del mensaje**:
+Puedes elegir duración y repetición con opciones **antes del mensaje**:
 
 ```text
-!alarma 07:30 --sonido nya --duracion 30s Hora de levantarse ♡
-!alarma 21:00 --duracion 2m --sonido magia ¡Es hora de jugar!
-!alarma 07:30 --repetir una --sonido nya --duracion 30s ¡Solo esta vez!
-!alarma 21:00 --repetir diaria --sonido arcade --duracion 1m ¡Todos los días!
+!alarma 07:30 --duracion 30s Hora de levantarse ♡
+!alarma 21:00 --duracion 2m ¡Es hora de jugar!
+!alarma 07:30 --repetir una --duracion 30s ¡Solo esta vez!
+!alarma 21:00 --repetir diaria --duracion 1m ¡Todos los días!
 ```
 
-La duración admite segundos (`30s` o `30`) y minutos enteros (`2m`), entre **1 y 300 segundos**. Por defecto usa **nya durante 10 segundos**. Las alarmas antiguas sin sonido guardado también pasan a usar nya, conservando su horario. Sonido y duración se guardan junto con la alarma en el volumen existente; no necesitas configurar nada adicional en Dokploy. Consultar `!alarma` muestra ambos valores.
+El único sonido es el archivo aportado por el usuario, incluido en `assets/alarm.ogg`. Los efectos anteriores y la opción `--sonido` se han eliminado. Las alarmas antiguas usan automáticamente este audio, conservando su horario, mensaje, duración y repetición.
+
+La duración admite segundos (`30s` o `30`) y minutos enteros (`2m`), entre **1 y 300 segundos**; por defecto, **10 segundos**. El clip se repite si hace falta y se corta al llegar a la duración elegida. La duración se guarda en el volumen existente; no necesitas configurar nada adicional en Dokploy. El Dockerfile incluye el audio y no requiere FFmpeg. Si subes los archivos manualmente, incluye también la carpeta `assets`.
 
 Con `--repetir una` se usa la próxima aparición de esa hora en Santiago: hoy si aún no pasa, o mañana si ya pasó. Se elimina al vencer, aunque no pueda sonar por estar desconectada o silenciada. Con `--repetir diaria` se reprograma para el siguiente día. Las alarmas antiguas conservan la repetición diaria. La confirmación y `!alarma` muestran el modo elegido.
 
-La alarma reproduce el efecto elegido en el canal donde esté MyuBot y publica el mensaje personalizado en el **mismo canal donde se escribió el comando para programarla**. No necesitas configurar un canal en Dokploy. Si vuelves a programarla desde otro canal, ese será el nuevo destino.
+La alarma reproduce el audio adjunto en el canal donde esté MyuBot y publica el mensaje personalizado en el **mismo canal donde se escribió el comando para programarla**. No necesitas configurar un canal en Dokploy. Si vuelves a programarla desde otro canal, ese será el nuevo destino.
 
 La confirmación y `!alarma` muestran el canal de destino. MyuBot necesita permisos para **Ver canal** y **Enviar mensajes** en ese canal. Los avisos no activan menciones. Las alarmas creadas antes de esta actualización conservan el destino guardado: vuelve a programarlas desde el canal donde quieras recibirlas. Consultar con `!alarma` no cambia el destino.
 
