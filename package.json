@@ -6,7 +6,7 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "check": "node --check src/index.js && node --check src/time.js && node --check src/alarms.js && node --check src/alarm-text.js",
+    "check": "node --check src/index.js && node --check src/time.js && node --check src/alarms.js && node --check src/alarm-text.js && node --check src/safebooru.js",
     "test": "node --test"
   },
   "keywords": [],

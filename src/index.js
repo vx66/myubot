@@ -4,8 +4,10 @@ const path = require('node:path');
 const { Client, Events, GatewayIntentBits, ChannelType, PermissionFlagsBits } = require('discord.js');
 const { joinVoiceChannel, VoiceConnectionStatus, entersState, createAudioPlayer, createAudioResource, StreamType, NoSubscriberBehavior, AudioPlayerStatus } = require('@discordjs/voice');
 const { formatDuration } = require('./time');
-const { nextOccurrence, alarmStream } = require('./alarms');
-const { parseAlarmText } = require('./alarm-text');
+const { nextOccurrence, alarmStream, ALARM_SOUNDS, validateSound, consumeAlarm } = require('./alarms');
+const { parseAlarmText, parseDuration } = require('./alarm-text');
+const { createSafebooru } = require('./safebooru');
+const randomSafebooruImage = createSafebooru();
 const timeZone = process.env.TIME_ZONE || 'America/Santiago';
 nextOccurrence('00:00', timeZone); // Validar la zona al arrancar.
 
@@ -31,6 +33,12 @@ const alarms = fs.existsSync(alarmsFile) ? JSON.parse(fs.readFileSync(alarmsFile
 for (const alarm of Object.values(alarms)) {
   if (!alarm || !Number.isFinite(alarm.nextAt) || typeof alarm.textChannelId !== 'string') throw new Error('Alarma inválida en data/alarms.json');
   nextOccurrence(alarm.time, alarm.zone);
+  // Las alarmas antiguas reciben el nuevo efecto kawaii sin perder su horario.
+  alarm.sound ??= 'nya';
+  alarm.duration ??= 10;
+  alarm.repeat ??= 'diaria';
+  if (!['una', 'diaria'].includes(alarm.repeat)) throw new Error('Repetición inválida en data/alarms.json');
+  validateSound(alarm.sound, alarm.duration);
 }
 function saveAlarms() {
   fs.mkdirSync(path.dirname(alarmsFile), { recursive: true });
@@ -134,27 +142,57 @@ async function recover() {
 client.on(Events.MessageCreate, async message => {
   if (!message.guild || message.author.bot || stopping) return;
   const command = message.content.trim().toLowerCase();
+  if (command === '!danboru') {
+    try {
+      const me = message.guild.members.me || await message.guild.members.fetchMe();
+      if (!message.channel.permissionsFor(me)?.has(PermissionFlagsBits.EmbedLinks)) {
+        await message.reply('Necesito el permiso **Insertar enlaces / Embed Links** en este canal para mostrar imágenes~ ♡');
+        return;
+      }
+      const image = await randomSafebooruImage();
+      await message.reply({
+        content: '¡Una imagen de Safebooru para ti! (｡･ω･｡)ﾉ♡',
+        embeds: [{
+          title: `Safebooru · #${image.id}`,
+          url: image.postUrl,
+          image: { url: image.imageUrl },
+          color: 0xf3a6cf,
+          footer: { text: 'Clasificación General según Safebooru · Clic en el título para ver el original' },
+        }],
+      });
+    } catch (error) {
+      console.error('Safebooru:', error.message);
+      await message.reply(error.message).catch(() => {});
+    }
+    return;
+  }
   if (command === '!comandos') {
     await message.reply({ content: [
       '🌸 **Comandos de MyuBot** (｡･ω･｡)ﾉ♡',
       '',
-      '**!conectar** — Entra a tu canal de voz. Si no estás en voz, elige el canal accesible con más personas; si todos están vacíos, el primero disponible. Se queda aunque no haya nadie, hasta usar **!desconectar**. Repetirlo no cambia de canal ni reinicia el contador.',
+      '**!conectar** — Entra a tu voice o al canal accesible con más personas; si todos están vacíos, al primero disponible. Se queda hasta **!desconectar**. Repetirlo no reinicia el contador.',
       '',
-      '**!desconectar** — Sale de voz, deja de reintentar la conexión y muestra el tiempo acumulado que estuvo conectada. No elimina la alarma diaria.',
+      '**!desconectar** — Sale de voz y muestra el tiempo conectado. Conserva la alarma pendiente.',
       '',
-      '**!alarma HH:mm mensaje** — Programa una alarma diaria con hora de 24 horas y texto opcional (hasta 1000 caracteres). Hay una alarma por servidor: una nueva reemplaza la anterior.',
-      'Ejemplo: `!alarma 07:30 Hora de levantarse ♡`',
-      `Zona horaria: **${timeZone}**. Suena durante 10 segundos en el voice de MyuBot y publica el mensaje en el canal donde programaste la alarma. Si no está en voz, solo envía el aviso por texto.`,
+      '**!alarma HH:mm [opciones] mensaje** — Programa una alarma, hora de 24 horas, texto opcional (1000 caracteres). Una por servidor; una nueva reemplaza la anterior.',
+      'Ejemplo: `!alarma 07:30 --sonido magia --duracion 30s Hora de levantarse ♡`',
+      'Opciones antes del mensaje: **--sonido** nya/magia/laser/arcade/digital y **--duracion** 1s a 300s (o 1m a 5m). Por defecto: nya, 10s.',
+      '**--repetir una**: solo la próxima vez que llegue esa hora (mañana si ya pasó). **--repetir diaria**: todos los días. Por defecto: diaria.',
+      `Zona: **${timeZone}**. Suena en mi voice y avisa en el canal donde se programó. Sin voice, solo avisa por texto.`,
       '',
-      '**!alarma** — Muestra la alarma actual, su mensaje, el canal de aviso y la próxima ejecución.',
+      '**!alarma sonidos** — Lista los sonidos.',
+      '**!alarma probar magia 5s** — Prueba un sonido en mi voice sin cambiar la alarma. Duración opcional, por defecto 5s.',
       '',
-      '**!alarma parar** — Detiene el sonido actual y conserva la alarma para los próximos días.',
+      '**!alarma** — Consulta hora, mensaje, sonido, duración, canal y próxima ejecución.',
       '',
-      '**!alarma cancelar** — Elimina la alarma diaria y detiene el sonido actual.',
+      '**!alarma parar** — Detiene el sonido actual sin cancelar futuras ejecuciones.',
+      '',
+      '**!alarma cancelar** — Elimina la alarma pendiente y detiene el sonido actual.',
       '',
       '**!comandos** — Muestra esta guía.',
+      '**!danboru** — Imagen aleatoria General de Safebooru en este canal, con enlace al original. Espera 5s entre peticiones. Requiere **Insertar enlaces**.',
       '',
-      '♡ Cualquier persona puede usar estos comandos en un canal de texto donde pueda leer y responder. Para sonar necesito permiso **Hablar / Speak** y no estar silenciada.',
+      '♡ Todos pueden usarlos. Necesito leer y responder en el canal; para sonar, **Hablar / Speak** y no estar silenciada.',
     ].join('\n') }).catch(error => console.error('Ayuda:', error.message));
     return;
   }
@@ -225,6 +263,20 @@ client.on(Events.Error, error => console.error('Discord:', error.message));
 async function handleAlarm(message) {
   const args = message.content.trim().split(/\s+/).slice(1);
   const guildId = message.guild.id;
+  if (args.length === 1 && args[0].toLowerCase() === 'sonidos') {
+    return message.reply(`🔔 **Sonidos de MyuBot** ♡\n${Object.entries(ALARM_SOUNDS).map(([name, description]) => `**${name}** — ${description}`).join('\n')}\nPrueba: **!alarma probar nya 5s**. Necesito estar conectada a voz.`);
+  }
+  if (args[0]?.toLowerCase() === 'probar') {
+    if (args.length < 2 || args.length > 3) throw new Error('Usa **!alarma probar nya 5s**.');
+    const sound = args[1].toLowerCase();
+    const duration = args[2] ? parseDuration(args[2]) : 5;
+    validateSound(sound, duration);
+    const live = playableVoice(guildId);
+    live.player.play(createAudioResource(alarmStream(sound, duration), { inputType: StreamType.Raw }));
+    try { await entersState(live.player, AudioPlayerStatus.Playing, 5000); }
+    catch (error) { live.player.stop(true); throw error; }
+    return message.reply(`Probando **${sound}** durante **${duration}s**~ ♡ Usa **!alarma parar** para detenerlo. Tu alarma programada no cambia.`);
+  }
   if (args.length === 1 && args[0].toLowerCase() === 'cancelar') {
     delete alarms[guildId];
     saveAlarms();
@@ -233,19 +285,32 @@ async function handleAlarm(message) {
   }
   if (args.length === 1 && args[0].toLowerCase() === 'parar') {
     runtime.get(guildId)?.player.stop(true);
-    return message.reply('Sonido detenido~ La alarma diaria sigue programada. ♡');
+    return message.reply(`Sonido detenido~ ${alarms[guildId] ? 'La alarma pendiente sigue programada.' : 'No hay ninguna alarma pendiente.'} ♡`);
   }
   if (!args.length) {
     const alarm = alarms[guildId];
     return message.reply(alarm
-      ? `⏰ Alarma diaria a las **${alarm.time}** (${alarm.zone}). Próxima: <t:${Math.floor(alarm.nextAt / 1000)}:F>. Aviso en <#${alarm.textChannelId}>.\n${alarm.text || '¡Es la hora de la alarma! ♡'}\nUsa **!alarma cancelar** para eliminarla o **!alarma parar** para detener el sonido.`
-      : 'Usa **!alarma HH:mm mensaje**, por ejemplo **!alarma 07:30 Hora de levantarse ♡**. Se repetirá cada día según la hora de Santiago. ♡');
+      ? `⏰ Alarma **${alarm.repeat === 'una' ? 'una sola vez' : 'todos los días'}** a las **${alarm.time}** (${alarm.zone}). Próxima: <t:${Math.floor(alarm.nextAt / 1000)}:F>. Aviso en <#${alarm.textChannelId}>.\nSonido: **${alarm.sound}**, duración: **${alarm.duration}s**.\n${alarm.text || '¡Es la hora de la alarma! ♡'}\nUsa **!alarma cancelar** para eliminarla o **!alarma parar** para detener el sonido.`
+      : 'Usa **!alarma 07:30 --repetir una --sonido nya --duracion 30s Hora de levantarse ♡**. Repetición: **una** o **diaria** (predeterminada). Consulta **!comandos**.');
   }
-  const { time, text } = parseAlarmText(message.content);
+  const { time, text, sound, duration, repeat } = parseAlarmText(message.content);
   const nextAt = nextOccurrence(time, timeZone);
-  alarms[guildId] = { time, text, zone: timeZone, nextAt, textChannelId: message.channel.id };
+  alarms[guildId] = { time, text, sound, duration, repeat, zone: timeZone, nextAt, textChannelId: message.channel.id };
   saveAlarms();
-  await message.reply(`¡Alarma diaria programada a las **${time}** (${timeZone})! ⏰ (｡･ω･｡)ﾉ♡\nPróxima: <t:${Math.floor(nextAt / 1000)}:F>. Publicaré el aviso en <#${message.channel.id}>:\n${text || '¡Es la hora de la alarma! ♡'}\nSonaré durante 10 segundos si estoy conectada a voz. Reemplaza cualquier alarma anterior de este servidor.`);
+  await message.reply(`¡Alarma programada **${repeat === 'una' ? 'una sola vez' : 'todos los días'}** a las **${time}** (${timeZone})! ⏰ (｡･ω･｡)ﾉ♡\nPróxima: <t:${Math.floor(nextAt / 1000)}:F>. Publicaré el aviso en <#${message.channel.id}>:\n${text || '¡Es la hora de la alarma! ♡'}\nSonido: **${sound}**, durante **${duration}s** si estoy conectada a voz. Reemplaza cualquier alarma anterior de este servidor.`);
+}
+
+function playableVoice(guildId) {
+  const live = runtime.get(guildId);
+  const me = client.guilds.cache.get(guildId)?.members.me;
+  const voice = me?.voice;
+  if (!live || live.connection.state.status !== VoiceConnectionStatus.Ready || !voice?.channel) {
+    throw new Error('No estoy conectada a voz. Usa **!conectar** antes de probar un sonido~ ♡');
+  }
+  if (voice.serverMute || voice.selfMute || voice.suppress || !voice.channel.permissionsFor(me)?.has(PermissionFlagsBits.Speak)) {
+    throw new Error('Necesito permiso **Hablar / Speak** y no estar silenciada para sonar.');
+  }
+  return live;
 }
 
 async function notifyAlarm(channelId, content) {
@@ -265,12 +330,12 @@ async function checkAlarms() {
       if (alarm.nextAt > now) continue;
       const missed = now - alarm.nextAt > 60000;
       // Guardar antes de reproducir para evitar duplicados al reiniciar.
-      alarm.nextAt = nextOccurrence(alarm.time, alarm.zone, now);
+      consumeAlarm(alarms, guildId, now);
       saveAlarms();
       const notify = content => notifyAlarm(alarm.textChannelId,
         `${content}\n${alarm.text || '¡Es la hora de la alarma! ♡'}`);
       if (missed) {
-        await notify(`⏰ La alarma de las ${alarm.time} venció mientras no podía atenderla. No sonará tarde; sigue programada para cada día. (｡•́︿•̀｡)`);
+        await notify(`⏰ La alarma de las ${alarm.time} venció mientras no podía atenderla. No sonará tarde; ${alarm.repeat === 'una' ? 'era de una sola vez y se ha eliminado' : 'sigue programada para cada día'}. (｡•́︿•̀｡)`);
         continue;
       }
       const live = runtime.get(guildId);
@@ -286,7 +351,7 @@ async function checkAlarms() {
         continue;
       }
       try {
-        live.player.play(createAudioResource(alarmStream(), { inputType: StreamType.Raw }));
+        live.player.play(createAudioResource(alarmStream(alarm.sound, alarm.duration), { inputType: StreamType.Raw }));
         await entersState(live.player, AudioPlayerStatus.Playing, 5000);
         await notify(`⏰ ¡Es la hora! Alarma en <#${voice.channelId}>~ ヾ(≧▽≦*)o ♡`);
       } catch (error) {

@@ -5,22 +5,38 @@ Bot de Discord en Node.js que permanece en un canal de voz hasta recibir `!desco
 ## Comandos
 
 - `!comandos`: muestra en Discord la guía completa de comandos, con su función, ejemplos y la zona horaria configurada.
+- `!danboru`: muestra una imagen aleatoria de [Safebooru](https://safebooru.donmai.us/) en el canal donde se escribe, con enlace a la publicación original. Necesita **Insertar enlaces / Embed Links**. Consulta exclusivamente publicaciones con clasificación **General (`rating:g`)**, comprueba esa clasificación en la respuesta y omite vídeos, archivos ausentes y publicaciones borradas o bloqueadas. La clasificación la mantiene el sitio. No requiere claves nuevas ni configuración en Dokploy. Hay una pausa global de 5 segundos entre consultas y se avisa si el sitio está caído o limita las peticiones. No admite filtros ni etiquetas adicionales.
 - `!conectar`: entra al canal de voz de quien lo escribe. Si esa persona no está en voz, elige el canal accesible con más usuarios humanos. Si todos están vacíos, entra al primero accesible según el orden del servidor. No entra a canales Stage.
 - `!desconectar`: cualquier persona del servidor puede detener la sesión desde un canal de texto que el bot pueda leer. Responde con el tiempo acumulado de conexión activa.
-- `!alarma 07:30 Hora de levantarse ♡`: programa una alarma **diaria** con mensaje personalizado, en formato de 24 horas. El texto es opcional (máximo 1000 caracteres). Hay una alarma por servidor; programar otra reemplaza la anterior.
+- `!alarma 07:30 Hora de levantarse ♡`: programa una alarma con mensaje personalizado, en formato de 24 horas. Por defecto es diaria; usa `--repetir una` para una sola ejecución o `--repetir diaria` para todos los días. El texto es opcional (máximo 1000 caracteres). Hay una alarma por servidor; programar otra reemplaza la anterior.
 - `!alarma`: consulta la alarma y su próxima ejecución.
-- `!alarma parar`: detiene el sonido actual sin eliminar la programación diaria.
+- `!alarma sonidos`: lista los efectos disponibles: **nya** (maullidito electrónico), **magia** (destello de transformación), **laser** (disparo de ciencia ficción), **arcade** (energía retro) y **digital** (pitidos originales). Son efectos sintetizados originales, sin voces ni canciones de personajes.
+- `!alarma probar nya 5s`: reproduce una prueba en el voice de MyuBot sin modificar la alarma. El tiempo es opcional (5 segundos por defecto). Usa `!alarma parar` para detenerla.
+- `!alarma parar`: detiene el sonido actual sin cancelar futuras ejecuciones.
 - `!alarma cancelar`: elimina la alarma y detiene el sonido actual.
 
 Las alarmas usan **America/Santiago** de forma predeterminada, siguiendo los cambios de horario de Chile. Opcionalmente configura `TIME_ZONE=America/Santiago` en Dokploy. No uses un desplazamiento fijo GMT-3 si quieres seguir la hora local durante todo el año.
 
-La alarma emite pitidos durante 10 segundos en el canal donde esté MyuBot y publica el mensaje personalizado en el **mismo canal donde se escribió el comando para programarla**. No necesitas configurar un canal en Dokploy. Si vuelves a programarla desde otro canal, ese será el nuevo destino.
+Puedes elegir sonido y duración con opciones **antes del mensaje**:
+
+```text
+!alarma 07:30 --sonido nya --duracion 30s Hora de levantarse ♡
+!alarma 21:00 --duracion 2m --sonido magia ¡Es hora de jugar!
+!alarma 07:30 --repetir una --sonido nya --duracion 30s ¡Solo esta vez!
+!alarma 21:00 --repetir diaria --sonido arcade --duracion 1m ¡Todos los días!
+```
+
+La duración admite segundos (`30s` o `30`) y minutos enteros (`2m`), entre **1 y 300 segundos**. Por defecto usa **nya durante 10 segundos**. Las alarmas antiguas sin sonido guardado también pasan a usar nya, conservando su horario. Sonido y duración se guardan junto con la alarma en el volumen existente; no necesitas configurar nada adicional en Dokploy. Consultar `!alarma` muestra ambos valores.
+
+Con `--repetir una` se usa la próxima aparición de esa hora en Santiago: hoy si aún no pasa, o mañana si ya pasó. Se elimina al vencer, aunque no pueda sonar por estar desconectada o silenciada. Con `--repetir diaria` se reprograma para el siguiente día. Las alarmas antiguas conservan la repetición diaria. La confirmación y `!alarma` muestran el modo elegido.
+
+La alarma reproduce el efecto elegido en el canal donde esté MyuBot y publica el mensaje personalizado en el **mismo canal donde se escribió el comando para programarla**. No necesitas configurar un canal en Dokploy. Si vuelves a programarla desde otro canal, ese será el nuevo destino.
 
 La confirmación y `!alarma` muestran el canal de destino. MyuBot necesita permisos para **Ver canal** y **Enviar mensajes** en ese canal. Los avisos no activan menciones. Las alarmas creadas antes de esta actualización conservan el destino guardado: vuelve a programarlas desde el canal donde quieras recibirlas. Consultar con `!alarma` no cambia el destino.
 
 Para el sonido necesita el permiso **Speak / Hablar** y no estar silenciada por el servidor. No conecta al bot automáticamente: si está fuera de voz, solo avisa por texto en el canal guardado, incluyendo el mensaje personalizado. Cualquier persona que pueda usar los comandos puede modificar o cancelar la alarma del servidor.
 
-Las alarmas se guardan en `data/alarms.json`, dentro del mismo volumen persistente de Dokploy. Si el proceso estuvo apagado, las alarmas vencidas hace más de un minuto no suenan tarde y se reprograman para el siguiente día; se envía un aviso por texto al volver. Si una hora no existe por un cambio de horario, se usa su próxima aparición real. La precisión depende del proceso y de Discord; no es una alarma de emergencia.
+Las alarmas se guardan en `data/alarms.json`, dentro del mismo volumen persistente de Dokploy. Si el proceso estuvo apagado, las alarmas vencidas hace más de un minuto no suenan tarde: las diarias se reprograman y las de una sola vez se eliminan. Se envía un aviso por texto al volver. Si una hora no existe por un cambio de horario, se usa su próxima aparición real. La precisión depende del proceso y de Discord; no es una alarma de emergencia.
 
 Hay una sesión independiente por servidor. Repetir `!conectar` no reinicia el contador ni cambia de canal. No abandona canales vacíos y reintenta las conexiones caídas cada 15 segundos, además de los intentos internos de la biblioteca. Un movimiento por un administrador actualiza el canal guardado. Si lo expulsan del voice, intentará regresar mientras tenga permisos. Para detenerlo de forma persistente, usa `!desconectar`.
 
