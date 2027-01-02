@@ -6,6 +6,20 @@ Bot de Discord en Node.js que permanece en un canal de voz hasta recibir `!desco
 
 - `!conectar`: entra al canal de voz de quien lo escribe. Si esa persona no está en voz, elige el canal accesible con más usuarios humanos. Si todos están vacíos, entra al primero accesible según el orden del servidor. No entra a canales Stage.
 - `!desconectar`: cualquier persona del servidor puede detener la sesión desde un canal de texto que el bot pueda leer. Responde con el tiempo acumulado de conexión activa.
+- `!alarma 07:30 Hora de levantarse ♡`: programa una alarma **diaria** con mensaje personalizado, en formato de 24 horas. El texto es opcional (máximo 1000 caracteres). Hay una alarma por servidor; programar otra reemplaza la anterior.
+- `!alarma`: consulta la alarma y su próxima ejecución.
+- `!alarma parar`: detiene el sonido actual sin eliminar la programación diaria.
+- `!alarma cancelar`: elimina la alarma y detiene el sonido actual.
+
+Las alarmas usan **America/Santiago** de forma predeterminada, siguiendo los cambios de horario de Chile. Opcionalmente configura `TIME_ZONE=America/Santiago` en Dokploy. No uses un desplazamiento fijo GMT-3 si quieres seguir la hora local durante todo el año.
+
+La alarma emite pitidos durante 10 segundos en el canal donde esté MyuBot y publica el mensaje personalizado en el **chat general**, aunque el comando se haya escrito en otro canal. Busca un único canal de texto cuyo nombre contenga la palabra `general` (admite emojis). Si tiene otro nombre o hay varios, añade `GENERAL_CHANNEL_ID=ID_DEL_CANAL` en Environment de Dokploy y despliega. Puedes copiar la ID con el modo desarrollador de Discord activado, haciendo clic derecho en el canal → Copiar ID. Esta variable elige un canal de un servidor concreto; para otros servidores se puede dejar vacía y usar la búsqueda por nombre.
+
+La confirmación y `!alarma` muestran el canal de destino. MyuBot necesita permisos para **Ver canal** y **Enviar mensajes** en ese canal. Los avisos no activan menciones. Las alarmas creadas antes de esta actualización conservan el destino anterior: vuelve a programarlas para enviarlas al general y añadirles texto.
+
+Para el sonido necesita el permiso **Speak / Hablar** y no estar silenciada por el servidor. No conecta al bot automáticamente: si está fuera de voz, solo avisa por texto en general, incluyendo el mensaje personalizado. Cualquier persona que pueda usar los comandos puede modificar o cancelar la alarma del servidor.
+
+Las alarmas se guardan en `data/alarms.json`, dentro del mismo volumen persistente de Dokploy. Si el proceso estuvo apagado, las alarmas vencidas hace más de un minuto no suenan tarde y se reprograman para el siguiente día; se envía un aviso por texto al volver. Si una hora no existe por un cambio de horario, se usa su próxima aparición real. La precisión depende del proceso y de Discord; no es una alarma de emergencia.
 
 Hay una sesión independiente por servidor. Repetir `!conectar` no reinicia el contador ni cambia de canal. No abandona canales vacíos y reintenta las conexiones caídas cada 15 segundos, además de los intentos internos de la biblioteca. Un movimiento por un administrador actualiza el canal guardado. Si lo expulsan del voice, intentará regresar mientras tenga permisos. Para detenerlo de forma persistente, usa `!desconectar`.
 
@@ -18,7 +32,7 @@ La permanencia depende de que el VPS, Discord, la red y los permisos estén disp
 1. Abre el [Discord Developer Portal](https://discord.com/developers/applications), crea una aplicación llamada **MyuBot** y abre **Bot**. Configura también el nombre del usuario del bot como **MyuBot**.
 2. Copia su token con **Reset Token**. Guárdalo únicamente en `.env`; no lo publiques ni lo compartas.
 3. En **Bot → Privileged Gateway Intents**, activa **Message Content Intent** para leer los comandos `!`. No se requiere el intent privilegiado de miembros ni de presencia.
-4. En **OAuth2 → URL Generator**, selecciona el scope `bot`. Añade **View Channels**, **Send Messages**, **Read Message History** y **Connect**. Abre el enlace generado e invita al bot a tu servidor. No necesita Administrador ni hablar en voz.
+4. En **OAuth2 → URL Generator**, selecciona el scope `bot`. Añade **View Channels**, **Send Messages**, **Read Message History**, **Connect** y **Speak**. Abre el enlace generado e invita al bot a tu servidor. No necesita Administrador.
 5. Verifica que los permisos específicos del canal también permitan ver y conectar al bot. Escribe los comandos en canales de texto normales donde pueda responder.
 
 ## Ejecutar localmente

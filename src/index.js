@@ -2,8 +2,12 @@ require('dotenv').config();
 const fs = require('node:fs');
 const path = require('node:path');
 const { Client, Events, GatewayIntentBits, ChannelType, PermissionFlagsBits } = require('discord.js');
-const { joinVoiceChannel, VoiceConnectionStatus, entersState } = require('@discordjs/voice');
+const { joinVoiceChannel, VoiceConnectionStatus, entersState, createAudioPlayer, createAudioResource, StreamType, NoSubscriberBehavior, AudioPlayerStatus } = require('@discordjs/voice');
 const { formatDuration } = require('./time');
+const { nextOccurrence, alarmStream } = require('./alarms');
+const { parseAlarmText, resolveGeneralChannel } = require('./alarm-text');
+const timeZone = process.env.TIME_ZONE || 'America/Santiago';
+nextOccurrence('00:00', timeZone); // Validar la zona al arrancar.
 
 if (!process.env.DISCORD_TOKEN || process.env.DISCORD_TOKEN === 'pega_aqui_el_token_del_bot') {
   console.error('Configura DISCORD_TOKEN en el archivo .env. Consulta README.md.');
@@ -22,6 +26,17 @@ if (fs.existsSync(stateFile)) {
   }
 }
 const runtime = new Map();
+const alarmsFile = path.join(__dirname, '..', 'data', 'alarms.json');
+const alarms = fs.existsSync(alarmsFile) ? JSON.parse(fs.readFileSync(alarmsFile, 'utf8')) : {};
+for (const alarm of Object.values(alarms)) {
+  if (!alarm || !Number.isFinite(alarm.nextAt) || typeof alarm.textChannelId !== 'string') throw new Error('Alarma inválida en data/alarms.json');
+  nextOccurrence(alarm.time, alarm.zone);
+}
+function saveAlarms() {
+  fs.mkdirSync(path.dirname(alarmsFile), { recursive: true });
+  fs.writeFileSync(`${alarmsFile}.tmp`, JSON.stringify(alarms, null, 2));
+  fs.renameSync(`${alarmsFile}.tmp`, alarmsFile);
+}
 const locks = new Set();
 let stopping = false;
 const client = new Client({
@@ -51,6 +66,7 @@ function destroy(guildId) {
   if (!live) return;
   account(guildId);
   runtime.delete(guildId);
+  live.player.stop(true);
   if (live.connection.state.status !== VoiceConnectionStatus.Destroyed) live.connection.destroy();
 }
 
@@ -61,9 +77,12 @@ async function connect(guildId) {
   if (stopping || sessions[guildId] !== session || runtime.has(guildId)) return;
   const connection = joinVoiceChannel({
     channelId: session.channelId, guildId, adapterCreator: guild.voiceAdapterCreator,
-    selfDeaf: true, selfMute: true,
+    selfDeaf: true, selfMute: false,
   });
-  const live = { connection, since: null };
+  const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Stop } });
+  player.on('error', error => console.error(`Audio ${guildId}:`, error.message));
+  connection.subscribe(player);
+  const live = { connection, player, since: null };
   runtime.set(guildId, live);
   connection.on('error', error => console.error(`Voz ${guildId}:`, error.message));
   connection.on('stateChange', (oldState, newState) => {
@@ -83,7 +102,10 @@ async function connect(guildId) {
         if (runtime.get(guildId) === live) destroy(guildId);
       });
     }
-    if (newState.status === VoiceConnectionStatus.Destroyed) runtime.delete(guildId);
+    if (newState.status === VoiceConnectionStatus.Destroyed) {
+      player.stop(true);
+      runtime.delete(guildId);
+    }
   });
   try {
     await entersState(connection, VoiceConnectionStatus.Ready, 30000);
@@ -112,6 +134,11 @@ async function recover() {
 client.on(Events.MessageCreate, async message => {
   if (!message.guild || message.author.bot || stopping) return;
   const command = message.content.trim().toLowerCase();
+  if (command.split(/\s+/)[0] === '!alarma') {
+    try { await handleAlarm(message); }
+    catch (error) { await message.reply(error.message).catch(() => {}); }
+    return;
+  }
   if (!['!conectar', '!desconectar'].includes(command)) return;
   const guildId = message.guild.id;
   const reply = content => message.reply({ content });
@@ -171,6 +198,83 @@ client.on(Events.VoiceStateUpdate, (previous, current) => {
   }
 });
 client.on(Events.Error, error => console.error('Discord:', error.message));
+async function handleAlarm(message) {
+  const args = message.content.trim().split(/\s+/).slice(1);
+  const guildId = message.guild.id;
+  if (args.length === 1 && args[0].toLowerCase() === 'cancelar') {
+    delete alarms[guildId];
+    saveAlarms();
+    runtime.get(guildId)?.player.stop(true);
+    return message.reply('Alarma cancelada~ (˘ω˘) ♡');
+  }
+  if (args.length === 1 && args[0].toLowerCase() === 'parar') {
+    runtime.get(guildId)?.player.stop(true);
+    return message.reply('Sonido detenido~ La alarma diaria sigue programada. ♡');
+  }
+  if (!args.length) {
+    const alarm = alarms[guildId];
+    return message.reply(alarm
+      ? `⏰ Alarma diaria a las **${alarm.time}** (${alarm.zone}). Próxima: <t:${Math.floor(alarm.nextAt / 1000)}:F>. Aviso en <#${alarm.textChannelId}>.\n${alarm.text || '¡Es la hora de la alarma! ♡'}\nUsa **!alarma cancelar** para eliminarla o **!alarma parar** para detener el sonido.`
+      : 'Usa **!alarma HH:mm mensaje**, por ejemplo **!alarma 07:30 Hora de levantarse ♡**. Se repetirá cada día según la hora de Santiago. ♡');
+  }
+  const { time, text } = parseAlarmText(message.content);
+  const nextAt = nextOccurrence(time, timeZone);
+  const general = await resolveGeneralChannel(message.guild, process.env.GENERAL_CHANNEL_ID);
+  alarms[guildId] = { time, text, zone: timeZone, nextAt, textChannelId: general.id };
+  saveAlarms();
+  await message.reply(`¡Alarma diaria programada a las **${time}** (${timeZone})! ⏰ (｡･ω･｡)ﾉ♡\nPróxima: <t:${Math.floor(nextAt / 1000)}:F>. Publicaré el aviso en <#${general.id}>:\n${text || '¡Es la hora de la alarma! ♡'}\nSonaré durante 10 segundos si estoy conectada a voz. Reemplaza cualquier alarma anterior de este servidor.`);
+}
+
+async function notifyAlarm(channelId, content) {
+  try {
+    const channel = await client.channels.fetch(channelId);
+    if (channel?.isTextBased()) await channel.send({ content, allowedMentions: { parse: [] } });
+  } catch (error) { console.error('Aviso de alarma:', error.message); }
+}
+
+let checkingAlarms = false;
+async function checkAlarms() {
+  if (stopping || !client.isReady() || checkingAlarms) return;
+  checkingAlarms = true;
+  try {
+    const now = Date.now();
+    for (const [guildId, alarm] of Object.entries(alarms)) {
+      if (alarm.nextAt > now) continue;
+      const missed = now - alarm.nextAt > 60000;
+      // Guardar antes de reproducir para evitar duplicados al reiniciar.
+      alarm.nextAt = nextOccurrence(alarm.time, alarm.zone, now);
+      saveAlarms();
+      const notify = content => notifyAlarm(alarm.textChannelId,
+        `${content}\n${alarm.text || '¡Es la hora de la alarma! ♡'}`);
+      if (missed) {
+        await notify(`⏰ La alarma de las ${alarm.time} venció mientras no podía atenderla. No sonará tarde; sigue programada para cada día. (｡•́︿•̀｡)`);
+        continue;
+      }
+      const live = runtime.get(guildId);
+      const guild = client.guilds.cache.get(guildId);
+      const me = guild?.members.me;
+      const voice = me?.voice;
+      if (!live || live.connection.state.status !== VoiceConnectionStatus.Ready || !voice?.channel) {
+        await notify('⏰ ¡Es la hora de la alarma! No pude sonar porque no estoy conectada a voz~ (｡•́︿•̀｡)');
+        continue;
+      }
+      if (voice.serverMute || voice.selfMute || voice.suppress || !voice.channel.permissionsFor(me)?.has(PermissionFlagsBits.Speak)) {
+        await notify('⏰ ¡Es la hora! No puedo sonar: revisa que tenga permiso **Hablar / Speak** y que no esté silenciada. (｡•́︿•̀｡)');
+        continue;
+      }
+      try {
+        live.player.play(createAudioResource(alarmStream(), { inputType: StreamType.Raw }));
+        await entersState(live.player, AudioPlayerStatus.Playing, 5000);
+        await notify(`⏰ ¡Es la hora! Alarma en <#${voice.channelId}>~ ヾ(≧▽≦*)o ♡`);
+      } catch (error) {
+        live.player.stop(true);
+        console.error('Reproducción de alarma:', error.message);
+        await notify('⏰ Es la hora, pero falló el sonido. Revisa los logs del VPS~ (｡•́︿•̀｡)');
+      }
+    }
+  } finally { checkingAlarms = false; }
+}
+const alarmTimer = setInterval(() => { checkAlarms().catch(console.error); }, 1000);
 const retryTimer = setInterval(() => { recover().catch(console.error); }, 15000);
 const checkpointTimer = setInterval(() => {
   for (const guildId of runtime.keys()) account(guildId);
@@ -180,6 +284,7 @@ const checkpointTimer = setInterval(() => {
 function shutdown() {
   stopping = true;
   clearInterval(retryTimer);
+  clearInterval(alarmTimer);
   clearInterval(checkpointTimer);
   for (const guildId of runtime.keys()) destroy(guildId);
   save();
