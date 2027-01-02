@@ -134,6 +134,30 @@ async function recover() {
 client.on(Events.MessageCreate, async message => {
   if (!message.guild || message.author.bot || stopping) return;
   const command = message.content.trim().toLowerCase();
+  if (command === '!comandos') {
+    await message.reply({ content: [
+      '🌸 **Comandos de MyuBot** (｡･ω･｡)ﾉ♡',
+      '',
+      '**!conectar** — Entra a tu canal de voz. Si no estás en voz, elige el canal accesible con más personas; si todos están vacíos, el primero disponible. Se queda aunque no haya nadie, hasta usar **!desconectar**. Repetirlo no cambia de canal ni reinicia el contador.',
+      '',
+      '**!desconectar** — Sale de voz, deja de reintentar la conexión y muestra el tiempo acumulado que estuvo conectada. No elimina la alarma diaria.',
+      '',
+      '**!alarma HH:mm mensaje** — Programa una alarma diaria con hora de 24 horas y texto opcional (hasta 1000 caracteres). Hay una alarma por servidor: una nueva reemplaza la anterior.',
+      'Ejemplo: `!alarma 07:30 Hora de levantarse ♡`',
+      `Zona horaria: **${timeZone}**. Suena durante 10 segundos en el voice de MyuBot y publica el mensaje en el chat general configurado. Si no está en voz, solo envía el aviso por texto.`,
+      '',
+      '**!alarma** — Muestra la alarma actual, su mensaje, el canal de aviso y la próxima ejecución.',
+      '',
+      '**!alarma parar** — Detiene el sonido actual y conserva la alarma para los próximos días.',
+      '',
+      '**!alarma cancelar** — Elimina la alarma diaria y detiene el sonido actual.',
+      '',
+      '**!comandos** — Muestra esta guía.',
+      '',
+      '♡ Cualquier persona puede usar estos comandos en un canal de texto donde pueda leer y responder. Para sonar necesito permiso **Hablar / Speak** y no estar silenciada.',
+    ].join('\n') }).catch(error => console.error('Ayuda:', error.message));
+    return;
+  }
   if (command.split(/\s+/)[0] === '!alarma') {
     try { await handleAlarm(message); }
     catch (error) { await message.reply(error.message).catch(() => {}); }

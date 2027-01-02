@@ -4,6 +4,7 @@ Bot de Discord en Node.js que permanece en un canal de voz hasta recibir `!desco
 
 ## Comandos
 
+- `!comandos`: muestra en Discord la guía completa de comandos, con su función, ejemplos y la zona horaria configurada.
 - `!conectar`: entra al canal de voz de quien lo escribe. Si esa persona no está en voz, elige el canal accesible con más usuarios humanos. Si todos están vacíos, entra al primero accesible según el orden del servidor. No entra a canales Stage.
 - `!desconectar`: cualquier persona del servidor puede detener la sesión desde un canal de texto que el bot pueda leer. Responde con el tiempo acumulado de conexión activa.
 - `!alarma 07:30 Hora de levantarse ♡`: programa una alarma **diaria** con mensaje personalizado, en formato de 24 horas. El texto es opcional (máximo 1000 caracteres). Hay una alarma por servidor; programar otra reemplaza la anterior.
